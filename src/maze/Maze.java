@@ -45,10 +45,34 @@ public final class Maze {
         return p.row() >= 0 && p.row() < height() && p.col() >= 0 && p.col() < width()
                 && rows.get(p.row()).charAt(p.col()) != '#';
     }
-
+        
     /** Legal destinations one move from an open cell. */
     public List<Cell> neighbours(Cell p) {
-        // TODO A: choose a fixed direction order, filter via open(), and document it.
-        return List.of();
+        // Fixed direction order: Up, Down, Left, Right
+        int[][] directions = {
+            {-1, 0},  // Up
+            {1, 0},   // Down
+            {0, -1},  // Left
+            {0, 1}    // Right
+        };
+
+        // If the current cell is blocked or out of bounds
+        if (!open(p)) {
+            return List.of();
+        }
+
+        List<Cell> result = new java.util.ArrayList<>();
+
+        // Check all four directions
+        for (int[] direction : directions) {
+            Cell next = p.offset(direction[0], direction[1]);
+
+            // Only add valid and open cells
+            if (open(next)) {
+                result.add(next);
+            }
+        }
+
+        return List.copyOf(result);
     }
 }
