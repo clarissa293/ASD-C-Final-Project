@@ -25,10 +25,30 @@ public final class GameState {
     }
 
     /** Return true only when the move is applied. */
+   
     public boolean move(int dr, int dc) {
-        // TODO B: allow one legal orthogonal step before victory. Count it once.
-        return false;
+        // Check whether the player has already won
+        if (won()) {
+            return false;
+        }
+
+        // Determine the destination cell
+        Cell next = player.offset(dr, dc);
+
+        // Check whether the destination is a legal neighbour
+        if (!maze.neighbours(player).contains(next)) {
+            return false;
+        }
+
+        // Update player position
+        player = next;
+
+        // Increment move count
+        moves++;
+
+        return true;
     }
+
 
     public List<Cell> route() { return finder.path(maze, player, maze.exit()); }
 }
