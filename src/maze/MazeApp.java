@@ -1,13 +1,19 @@
+
 package maze;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.io.File;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.sound.sampled.*;
+import java.io.File;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class MazeApp extends JPanel {
 
+    // ===== DEMO MAZE =====
     static final Maze DEMO = new Maze(
         "S..#...",
         ".#.#.#.",
@@ -16,272 +22,1276 @@ public final class MazeApp extends JPanel {
         "......."
     );
 
+    // ===== GAME DATA =====
     private final GameState game;
-    private final JLabel[][] tiles;
-    private final JLabel movesLabel = new JLabel();
-    private final JLabel statusLabel = new JLabel();
+    private final Board board;
+
     private Cell hint;
 
-    private final Color BACKGROUND = new Color(17, 24, 39);
-    private final Color PANEL = new Color(31, 41, 55);
-    private final Color WALL = new Color(71, 85, 105);
-    private final Color PATH = new Color(226, 232, 240);
-    private final Color PLAYER = new Color(34, 197, 94);
-    private final Color EXIT = new Color(245, 158, 11);
+    private int seconds = 0;
+    private boolean timerStarted = false;
 
+    // ===== SPRITE IMAGES =====
+    private Image mouseDown;
+    private Image mouseUp;
+    private Image mouseLeft;
+    private Image mouseRight;
+
+    private Image cheese;
+    private Image cabinetSmall;
+    private Image cabinetBig;
+
+    // Default mouse direction
+    private Image currentMouse;
+
+    // ===== UI COMPONENTS =====
+    private final JLabel movesLabel = new JLabel("0");
+    private final JLabel timerLabel = new JLabel("00:00");
+    private final JLabel statusLabel =
+        new JLabel("Find the cheese!");
+
+    private javax.swing.Timer timer;
+
+    // ===== COLORS =====
+    private final Color BACKGROUND =
+        new Color(48, 37, 31);
+
+    private final Color PANEL =
+        new Color(72, 54, 41);
+
+    private final Color FLOOR =
+        new Color(235, 216, 174);
+
+    private final Color FLOOR_ALT =
+        new Color(221, 198, 151);
+
+    private final Color WALL_DARK =
+        new Color(54, 34, 24);
+
+    private final Color GOLD =
+        new Color(245, 190, 65);
+
+    private final Color CREAM =
+        new Color(255, 239, 196);
+
+    // ===== CONSTRUCTOR =====
     public MazeApp(GameState game) {
+
         this.game = game;
 
-        setLayout(new BorderLayout(10, 10));
+        // Load assets and sounds
+        loadImages();
+        loadSounds();
+
+        // Default sprite
+        currentMouse = mouseDown;
+
+        setLayout(new BorderLayout(12, 12));
         setBackground(BACKGROUND);
-        setBorder(new EmptyBorder(20, 20, 20, 20));
 
-        Maze maze = game.maze();
-        tiles = new JLabel[maze.height()][maze.width()];
-
-        // HEADER
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(BACKGROUND);
-
-        JLabel title = new JLabel("MAZE ESCAPE");
-        title.setForeground(Color.WHITE);
-        title.setFont(new Font("Arial", Font.BOLD, 27));
-
-        JLabel subtitle = new JLabel("FIND YOUR WAY OUT! Use the arrow keys or buttons!");
-        subtitle.setForeground(Color.LIGHT_GRAY);
-        subtitle.setFont(new Font("Arial", Font.PLAIN, 11));
-
-        JPanel titlePanel = new JPanel(new GridLayout(2, 1));
-        titlePanel.setBackground(BACKGROUND);
-        titlePanel.add(title);
-        titlePanel.add(subtitle);
-
-        header.add(titlePanel, BorderLayout.WEST);
-        add(header, BorderLayout.NORTH);
-
-        // MAIN CONTENT
-        JPanel content = new JPanel(new BorderLayout(15, 15));
-        content.setBackground(BACKGROUND);
-
-        // GAME BOARD
-        JPanel grid = new JPanel(
-            new GridLayout(maze.height(), maze.width(), 5, 5)
-        );
-        grid.setBackground(PANEL);
-        grid.setBorder(new EmptyBorder(15, 15, 15, 15));
-
-        for (int r = 0; r < maze.height(); r++) {
-            for (int c = 0; c < maze.width(); c++) {
-                JLabel tile = new JLabel("", SwingConstants.CENTER);
-
-                tile.setPreferredSize(new Dimension(65, 65));
-                tile.setOpaque(true);
-                tile.setFont(new Font("Arial", Font.BOLD, 20));
-
-                tiles[r][c] = tile;
-                grid.add(tile);
-            }
-        }
-
-        content.add(grid, BorderLayout.CENTER);
-
-        // SIDE PANEL
-        JPanel side = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 10));
-        side.setBackground(PANEL);
-        side.setBorder(new EmptyBorder(10, 10, 10, 10));
-
-        JLabel movesTitle = new JLabel("TOTAL MOVES");
-        movesTitle.setForeground(Color.LIGHT_GRAY);
-
-        movesLabel.setForeground(Color.WHITE);
-        movesLabel.setFont(new Font("Arial", Font.BOLD, 30));
-
-        JLabel controlsTitle = new JLabel("CONTROLS");
-        controlsTitle.setForeground(Color.WHITE);
-        controlsTitle.setFont(new Font("Arial", Font.BOLD, 16));
-
-        JButton up = createButton("↑");
-        JButton down = createButton("↓");
-        JButton left = createButton("←");
-        JButton right = createButton("→");
-
-        JPanel controls = new JPanel(new GridLayout(2, 3, 5, 5));
-        controls.setBackground(PANEL);
-
-        controls.add(new JLabel(""));
-        controls.add(up);
-        controls.add(new JLabel(""));
-        controls.add(left);
-        controls.add(down);
-        controls.add(right);
-
-        addMoveAction(up, "UP", -1, 0);
-        addMoveAction(down, "DOWN", 1, 0);
-        addMoveAction(left, "LEFT", 0, -1);
-        addMoveAction(right, "RIGHT", 0, 1);
-
-        JButton hintButton = createButton("HINT");
-        JButton restartButton = createButton("RESTART");
-
-        hintButton.addActionListener(e -> showHint());
-
-        restartButton.addActionListener(e -> {
-            game.reset();
-            hint = null;
-            draw("Game restarted.");
-        });
-
-        statusLabel.setForeground(Color.LIGHT_GRAY);
-        statusLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-
-        side.add(movesTitle);
-        side.add(movesLabel);
-
-        side.add(controlsTitle);
-        side.add(controls);
-
-        side.add(hintButton);
-        side.add(restartButton);
-        side.add(statusLabel);
-
-       content.add(side, BorderLayout.SOUTH);
-
-        add(content, BorderLayout.CENTER);
-
-        draw("Find the exit!");
-
-        // KEYBOARD CONTROLS
-        addKey("UP", -1, 0);
-        addKey("DOWN", 1, 0);
-        addKey("LEFT", 0, -1);
-        addKey("RIGHT", 0, 1);
-    }
-
-    private JButton createButton(String text) {
-        JButton button = new JButton(text);
-
-        button.setBackground(new Color(51, 65, 85));
-        button.setForeground(Color.WHITE);
-        button.setFont(new Font("Arial", Font.BOLD, 15));
-        button.setFocusPainted(false);
-        button.setBorderPainted(false);
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        button.setAlignmentX(Component.LEFT_ALIGNMENT);
-        button.setMaximumSize(new Dimension(180, 45));
-
-        return button;
-    }
-
-    private void addMoveAction(
-        JButton button, String key, int dr, int dc
-    ) {
-        button.addActionListener(e -> movePlayer(dr, dc));
-    }
-
-    private void addKey(String key, int dr, int dc) {
-        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
-            KeyStroke.getKeyStroke(key), key
+        setBorder(
+            new EmptyBorder(20, 20, 16, 20)
         );
 
-        getActionMap().put(key, new AbstractAction() {
-            public void actionPerformed(ActionEvent e) {
-                movePlayer(dr, dc);
+        // Header
+        add(createHeader(), BorderLayout.NORTH);
+
+        // Maze board
+        board = new Board();
+
+        JPanel boardContainer =
+            new JPanel(new GridBagLayout());
+
+        boardContainer.setBackground(BACKGROUND);
+        boardContainer.add(board);
+
+        add(boardContainer, BorderLayout.CENTER);
+
+        // Bottom controls
+        add(createBottomPanel(), BorderLayout.SOUTH);
+
+        // Keyboard controls
+        addKey("UP", -1, 0, "UP");
+        addKey("DOWN", 1, 0, "DOWN");
+        addKey("LEFT", 0, -1, "LEFT");
+        addKey("RIGHT", 0, 1, "RIGHT");
+
+        // Timer
+        timer = new javax.swing.Timer(1000, e -> {
+
+            if (!game.won()) {
+
+                seconds++;
+                updateTimer();
+
+            } else {
+
+                timer.stop();
             }
         });
+
+        // Timer waits for first arrow input
+        updateUIData();
+        updateTimer();
+
+        board.repaint();
+
+        // Start mouse idle sound
+        startIdleSound();
     }
 
-    private void movePlayer(int dr, int dc) {
-        if (game.won()) {
-            draw("Exit reached! Restart to play again.");
-            return;
-        }
+    // ==========================================
+    // LOAD IMAGES
+    // ==========================================
 
-        boolean moved = game.move(dr, dc);
+    private void loadImages() {
 
-        if (moved) {
-            hint = null;
-        }
+        mouseDown = loadAsset("mouseDown");
+        mouseUp = loadAsset("mouseUp");
+        mouseLeft = loadAsset("mouseLeft");
+        mouseRight = loadAsset("mouseRight");
 
-        draw(
-            game.won() ? "Congratulations! You escaped!" :
-            moved ? "Keep exploring!" : "Cannot move there."
-        );
+        cheese = loadAsset("cheese");
+
+        cabinetSmall = loadAsset("cabinetSmall");
+        cabinetBig = loadAsset("cabinetBig");
+
+        // Check missing assets
+        checkAsset(mouseDown, "mouseDown");
+        checkAsset(mouseUp, "mouseUp");
+        checkAsset(mouseLeft, "mouseLeft");
+        checkAsset(mouseRight, "mouseRight");
+
+        checkAsset(cheese, "cheese");
+        checkAsset(cabinetSmall, "cabinetSmall");
+        checkAsset(cabinetBig, "cabinetBig");
     }
 
-    private void showHint() {
-        if (game.won()) {
-            draw("Already at the exit!");
-            return;
-        }
+    private Image loadAsset(String fileName) {
 
-        try {
-            List<Cell> route = game.route();
+        String[] extensions = {
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".gif"
+        };
 
-            hint = route.size() > 1 ? route.get(1) : null;
+        for (String extension : extensions) {
 
-            draw(
-                hint == null
-                ? "No route available."
-                : "Follow the highlighted tile!"
+            File file = new File(
+                "assets/" + fileName + extension
             );
 
-        } catch (UnsupportedOperationException e) {
-            draw(e.getMessage());
-        }
-    }
+            if (file.exists()) {
 
-    private void draw(String feedback) {
-        Maze maze = game.maze();
+                ImageIcon icon =
+                    new ImageIcon(file.getPath());
 
-        for (int r = 0; r < tiles.length; r++) {
-            for (int c = 0; c < tiles[r].length; c++) {
+                if (icon.getIconWidth() > 0) {
 
-                Cell p = new Cell(r, c);
-                JLabel tile = tiles[r][c];
+                    System.out.println(
+                        "Loaded asset: " + file.getPath()
+                    );
 
-                String mark =
-                    p.equals(game.player()) ? "P" :
-                    p.equals(hint) ? "+" :
-                    p.equals(maze.start()) ? "S" :
-                    p.equals(maze.exit()) ? "E" : "";
-
-                tile.setText(mark);
-
-                if (!maze.open(p)) {
-                    tile.setBackground(WALL);
-                    tile.setForeground(Color.WHITE);
-                } else if (p.equals(game.player())) {
-                    tile.setBackground(PLAYER);
-                    tile.setForeground(Color.WHITE);
-                } else if (p.equals(hint)) {
-                    tile.setBackground(new Color(96, 165, 250));
-                    tile.setForeground(Color.WHITE);
-                } else if (p.equals(maze.exit())) {
-                    tile.setBackground(EXIT);
-                    tile.setForeground(Color.BLACK);
-                } else {
-                    tile.setBackground(PATH);
-                    tile.setForeground(Color.BLACK);
+                    return icon.getImage();
                 }
             }
         }
 
-        movesLabel.setText(String.valueOf(game.moves()));
-        statusLabel.setText("<html>" + feedback + "</html>");
+        System.err.println(
+            "Missing asset: " + fileName
+        );
+
+        return null;
     }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame("Maze Escape | ES234317");
+    private void checkAsset(Image image, String name) {
 
-            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        if (image == null) {
+            System.err.println(
+                "WARNING: " + name + " was not loaded!"
+            );
+        }
+    }
+
+    // ==========================================
+    // SOUND EFFECTS
+    // ==========================================
+
+    private Clip[] thumpSounds = new Clip[3];
+
+    private Clip[] moveSounds = new Clip[5];
+
+    private Clip[] mouseSounds = new Clip[3];
+
+    private Clip finishSound;
+
+    // Idle sound timer
+    private javax.swing.Timer idleSoundTimer;
+
+    // ==========================================
+    // HEADER
+    // ==========================================
+
+    private JPanel createHeader() {
+
+        JPanel header = new JPanel(new BorderLayout());
+
+        header.setBackground(BACKGROUND);
+        header.setPreferredSize(new Dimension(0, 75));
+
+        JPanel titlePanel = new JPanel();
+
+        titlePanel.setLayout(
+            new BoxLayout(titlePanel, BoxLayout.Y_AXIS)
+        );
+
+        titlePanel.setBackground(BACKGROUND);
+
+        JLabel title = new JLabel("MOUSE'S KITCHEN");
+
+        title.setFont(
+            new Font("Monospaced", Font.BOLD, 26)
+        );
+
+        title.setForeground(CREAM);
+
+        JLabel subtitle = new JLabel(
+            "HELP THE MOUSE GET TO THE CHEESE!"
+        );
+
+        subtitle.setFont(
+            new Font("Monospaced", Font.PLAIN, 10)
+        );
+
+        subtitle.setForeground(
+            new Color(210, 181, 137)
+        );
+
+        titlePanel.add(title);
+        titlePanel.add(Box.createVerticalStrut(5));
+        titlePanel.add(subtitle);
+
+        header.add(titlePanel, BorderLayout.WEST);
+
+        return header;
+    }
+
+    // ==========================================
+    // LOAD SOUND EFFECTS
+    // ==========================================
+
+    private Clip loadSound(String fileName) {
+
+        String[] extensions = {
+            ".wav",
+            ".au",
+            ".aiff",
+            ".aif",
+            ".mp3"
+        };
+
+        for (String extension : extensions) {
+
+            File file = new File(
+                "sound/" + fileName + extension
+            );
+
+            if (file.exists()) {
+
+                try (
+                    AudioInputStream audioStream =
+                        AudioSystem.getAudioInputStream(file)
+                ) {
+
+                    Clip clip = AudioSystem.getClip();
+
+                    clip.open(audioStream);
+
+                    System.out.println(
+                        "Loaded sound: " + file.getPath()
+                    );
+
+                    return clip;
+
+                } catch (Exception e) {
+
+                    System.err.println(
+                        "Failed to load sound: "
+                        + file.getPath()
+                        + " - "
+                        + e.getMessage()
+                    );
+
+                    return null;
+                }
+            }
+        }
+
+        System.err.println(
+            "Missing sound: " + fileName
+        );
+
+        return null;
+    }
+
+    private void loadSounds() {
+
+        // Wall collision sounds
+        for (int i = 0; i < thumpSounds.length; i++) {
+
+            thumpSounds[i] = loadSound(
+                "thump" + (i + 1)
+            );
+        }
+
+        // Movement sounds
+        for (int i = 0; i < moveSounds.length; i++) {
+
+            moveSounds[i] = loadSound(
+                "moveNoise" + (i + 1)
+            );
+        }
+
+        // Mouse idle / interaction sounds
+        for (int i = 0; i < mouseSounds.length; i++) {
+
+            mouseSounds[i] = loadSound(
+                "mouseNoise" + (i + 1)
+            );
+        }
+
+        // Finish sound
+        finishSound = loadSound("gameFinnish");
+    }
+
+    // ==========================================
+    // PLAY SOUND
+    // ==========================================
+
+    private void playSound(Clip clip) {
+
+        if (clip == null) {
+            return;
+        }
+
+        try {
+
+            if (clip.isRunning()) {
+                clip.stop();
+            }
+
+            clip.setFramePosition(0);
+            clip.start();
+
+        } catch (Exception e) {
+
+            System.err.println(
+                "Unable to play sound: " + e.getMessage()
+            );
+        }
+    }
+
+    private void playRandomSound(Clip[] sounds) {
+
+        if (sounds == null || sounds.length == 0) {
+            return;
+        }
+
+        // Collect available sounds
+        java.util.List<Clip> available =
+            new java.util.ArrayList<>();
+
+        for (Clip sound : sounds) {
+
+            if (sound != null) {
+                available.add(sound);
+            }
+        }
+
+        if (available.isEmpty()) {
+            return;
+        }
+
+        int index = ThreadLocalRandom.current()
+            .nextInt(available.size());
+
+        playSound(available.get(index));
+    }
+
+    // ==========================================
+    // IDLE SOUND SYSTEM
+    // ==========================================
+
+    private void startIdleSound() {
+
+        playRandomSound(mouseSounds);
+
+        if (idleSoundTimer != null) {
+            idleSoundTimer.stop();
+        }
+
+        idleSoundTimer = new javax.swing.Timer(
+            3000,
+            e -> playRandomSound(mouseSounds)
+        );
+
+        idleSoundTimer.start();
+    }
+
+    private void resetIdleSound() {
+
+        if (idleSoundTimer != null) {
+            idleSoundTimer.restart();
+        }
+    }
+
+    // ==========================================
+    // BOTTOM PANEL
+    // ==========================================
+
+    private JPanel createBottomPanel() {
+
+        JPanel bottom = new JPanel();
+
+        bottom.setLayout(
+            new BoxLayout(bottom, BoxLayout.Y_AXIS)
+        );
+
+        bottom.setBackground(PANEL);
+
+        bottom.setBorder(
+            new EmptyBorder(8, 12, 8, 12)
+        );
+
+        // Stats
+        JPanel stats = new JPanel(
+            new GridLayout(1, 2, 20, 0)
+        );
+
+        stats.setBackground(PANEL);
+
+        stats.setMaximumSize(
+            new Dimension(Integer.MAX_VALUE, 45)
+        );
+
+        stats.add(
+            createStat("MOVES", movesLabel)
+        );
+
+        stats.add(
+            createStat("TIME", timerLabel)
+        );
+
+        // Control area
+        JPanel controlArea =
+            new JPanel(new BorderLayout(12, 0));
+
+        controlArea.setBackground(PANEL);
+
+        controlArea.setMaximumSize(
+            new Dimension(Integer.MAX_VALUE, 78)
+        );
+
+        // Directional buttons
+        JPanel arrows =
+            new JPanel(new GridLayout(2, 3, 4, 4));
+
+        arrows.setBackground(PANEL);
+
+        arrows.setPreferredSize(
+            new Dimension(126, 74)
+        );
+
+        JButton up = createButton("^");
+        JButton down = createButton("v");
+        JButton left = createButton("<");
+        JButton right = createButton(">");
+
+        arrows.add(new JLabel(""));
+        arrows.add(up);
+        arrows.add(new JLabel(""));
+
+        arrows.add(left);
+        arrows.add(down);
+        arrows.add(right);
+
+        // Arrow actions
+        up.addActionListener(
+            e -> movePlayer(-1, 0, "UP")
+        );
+
+        down.addActionListener(
+            e -> movePlayer(1, 0, "DOWN")
+        );
+
+        left.addActionListener(
+            e -> movePlayer(0, -1, "LEFT")
+        );
+
+        right.addActionListener(
+            e -> movePlayer(0, 1, "RIGHT")
+        );
+
+        // Hint and Restart
+        JPanel actions =
+            new JPanel(new GridLayout(1, 2, 8, 0));
+
+        actions.setBackground(PANEL);
+
+        actions.setPreferredSize(
+            new Dimension(190, 46)
+        );
+
+        JButton hintButton =
+            createButton("HINT");
+
+        JButton restartButton =
+            createButton("RESTART");
+
+        hintButton.addActionListener(
+            e -> showHint()
+        );
+
+        restartButton.addActionListener(
+            e -> restartGame()
+        );
+
+        actions.add(hintButton);
+        actions.add(restartButton);
+
+        controlArea.add(
+            arrows,
+            BorderLayout.WEST
+        );
+
+        controlArea.add(
+            actions,
+            BorderLayout.EAST
+        );
+
+        // Status
+        statusLabel.setForeground(CREAM);
+
+        statusLabel.setFont(
+            new Font("Monospaced", Font.BOLD, 11)
+        );
+
+        bottom.add(stats);
+
+        bottom.add(
+            Box.createVerticalStrut(7)
+        );
+
+        bottom.add(controlArea);
+
+        bottom.add(
+            Box.createVerticalStrut(5)
+        );
+
+        bottom.add(statusLabel);
+
+        return bottom;
+    }
+
+    // ==========================================
+    // STAT COMPONENT
+    // ==========================================
+
+    private JPanel createStat(
+        String name,
+        JLabel value
+    ) {
+
+        JPanel panel = new JPanel();
+
+        panel.setLayout(
+            new BoxLayout(panel, BoxLayout.Y_AXIS)
+        );
+
+        panel.setBackground(PANEL);
+
+        JLabel title = new JLabel(name);
+
+        title.setForeground(
+            new Color(207, 177, 133)
+        );
+
+        title.setFont(
+            new Font("Monospaced", Font.BOLD, 10)
+        );
+
+        value.setForeground(CREAM);
+
+        value.setFont(
+            new Font("Monospaced", Font.BOLD, 16)
+        );
+
+        panel.add(title);
+
+        panel.add(
+            Box.createVerticalStrut(4)
+        );
+
+        panel.add(value);
+
+        return panel;
+    }
+
+    // ==========================================
+    // BUTTON DESIGN
+    // ==========================================
+
+    private JButton createButton(String text) {
+
+        JButton button = new JButton(text);
+
+        Color normal =
+            new Color(125, 84, 49);
+
+        Color hover =
+            new Color(169, 116, 59);
+
+        button.setFont(
+            new Font("Monospaced", Font.BOLD, 13)
+        );
+
+        button.setForeground(CREAM);
+        button.setBackground(normal);
+
+        button.setFocusPainted(false);
+
+        button.setBorder(
+            BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(
+                    WALL_DARK, 2
+                ),
+                new EmptyBorder(5, 8, 5, 8)
+            )
+        );
+
+        button.setCursor(
+            new Cursor(Cursor.HAND_CURSOR)
+        );
+
+        if (
+            text.equals("HINT")
+            || text.equals("RESTART")
+        ) {
+
+            button.setPreferredSize(
+                new Dimension(90, 42)
+            );
+
+        } else {
+
+            button.setPreferredSize(
+                new Dimension(38, 32)
+            );
+        }
+
+        button.addMouseListener(
+            new java.awt.event.MouseAdapter() {
+
+                @Override
+                public void mouseEntered(
+                    java.awt.event.MouseEvent e
+                ) {
+                    button.setBackground(hover);
+                }
+
+                @Override
+                public void mouseExited(
+                    java.awt.event.MouseEvent e
+                ) {
+                    button.setBackground(normal);
+                }
+            }
+        );
+
+        return button;
+    }
+
+    // ==========================================
+    // KEYBOARD CONTROLS
+    // ==========================================
+
+    private void addKey(
+        String key,
+        int dr,
+        int dc,
+        String direction
+    ) {
+
+        getInputMap(
+            WHEN_IN_FOCUSED_WINDOW
+        ).put(
+            KeyStroke.getKeyStroke(key),
+            key
+        );
+
+        getActionMap().put(
+            key,
+            new AbstractAction() {
+
+                @Override
+                public void actionPerformed(
+                    ActionEvent e
+                ) {
+
+                    movePlayer(
+                        dr, dc, direction
+                    );
+                }
+            }
+        );
+    }
+
+    // ==========================================
+    // GAME MOVEMENT
+    // ==========================================
+    private void movePlayer(
+        int dr,
+        int dc,
+        String direction
+    ) {
+
+        if (game.won()) {
+
+            setStatus(
+                "The mouse already found the cheese!"
+            );
+
+            return;
+        }
+
+        // Change mouse sprite
+        switch (direction) {
+
+            case "UP" ->
+                currentMouse = mouseUp;
+
+            case "DOWN" ->
+                currentMouse = mouseDown;
+
+            case "LEFT" ->
+                currentMouse = mouseLeft;
+
+            case "RIGHT" ->
+                currentMouse = mouseRight;
+        }
+
+        // Start game timer on first arrow input
+        if (!timerStarted) {
+
+            timerStarted = true;
+            timer.start();
+        }
+
+        // Reset idle countdown
+        resetIdleSound();
+
+        // Move player
+        boolean moved = game.move(dr, dc);
+
+        if (moved) {
+
+            hint = null;
+
+            // Movement sound
+            if (game.won()) {
+
+                // Stop other sounds
+                stopAllSounds();
+
+                timer.stop();
+
+                if (idleSoundTimer != null) {
+                    idleSoundTimer.stop();
+                }
+
+                // Play finish sound
+                playSound(finishSound);
+
+                setStatus(
+                    "YOU FOUND THE CHEESE! WELL DONE!"
+                );
+
+            } else {
+
+                playRandomSound(moveSounds);
+
+                setStatus(
+                    "Keep going, little mouse!"
+                );
+            }
+
+        } else {
+
+            // Collision sound
+            playRandomSound(thumpSounds);
+
+            setStatus(
+                "Oops! Something is blocking the way."
+            );
+        }
+
+        updateUIData();
+
+        board.repaint();
+    }
+
+    // ==========================================
+    // HINT
+    // ==========================================
+    private void showHint() {
+
+        if (game.won()) {
+
+            setStatus(
+                "You already found the cheese!"
+            );
+
+            return;
+        }
+
+        // Play mouse sound
+        playRandomSound(mouseSounds);
+
+        resetIdleSound();
+
+        try {
+
+            List<Cell> route = game.route();
+
+            hint = route.size() > 1
+                ? route.get(1)
+                : null;
+
+            setStatus(
+                hint == null
+                    ? "No path to the cheese!"
+                    : "Follow the golden hint tile!"
+            );
+
+        } catch (UnsupportedOperationException e) {
+
+            setStatus(e.getMessage());
+        }
+
+        board.repaint();
+    }
+
+    // ==========================================
+    // RESTART
+    // ==========================================
+    private void restartGame() {
+
+        game.reset();
+
+        hint = null;
+
+        seconds = 0;
+
+        currentMouse = mouseDown;
+
+        // Reset game timer
+        timer.stop();
+
+        timerStarted = false;
+
+        // Play mouse sound
+        playRandomSound(mouseSounds);
+
+        // Restart idle sound countdown
+        resetIdleSound();
+
+        updateTimer();
+
+        updateUIData();
+
+        setStatus(
+            "A new adventure begins!"
+        );
+
+        board.repaint();
+    }
+
+    // ==========================================
+    // UI UPDATES
+    // ==========================================
+
+    private void updateUIData() {
+
+        movesLabel.setText(
+            String.valueOf(game.moves())
+        );
+    }
+
+    private void updateTimer() {
+
+        int minutes = seconds / 60;
+
+        int remainingSeconds =
+            seconds % 60;
+
+        timerLabel.setText(
+            String.format(
+                "%02d:%02d",
+                minutes,
+                remainingSeconds
+            )
+        );
+    }
+
+    private void setStatus(String message) {
+
+        statusLabel.setText(message);
+    }
+
+    // ==========================================
+    // DRAW IMAGE WITH ASPECT RATIO
+    // ==========================================
+
+    private void drawImageFit(
+        Graphics2D g,
+        Image image,
+        int x,
+        int y,
+        int w,
+        int h,
+        int padding
+    ) {
+
+        if (image == null) {
+            return;
+        }
+
+        int imageWidth = image.getWidth(this);
+        int imageHeight = image.getHeight(this);
+
+        if (imageWidth <= 0 || imageHeight <= 0) {
+            return;
+        }
+
+        int availableWidth = w - padding * 2;
+        int availableHeight = h - padding * 2;
+
+        double scale = Math.min(
+            (double) availableWidth / imageWidth,
+            (double) availableHeight / imageHeight
+        );
+
+        int drawWidth =
+            (int) (imageWidth * scale);
+
+        int drawHeight =
+            (int) (imageHeight * scale);
+
+        int drawX =
+            x + (w - drawWidth) / 2;
+
+        int drawY =
+            y + (h - drawHeight) / 2;
+
+        g.drawImage(
+            image,
+            drawX,
+            drawY,
+            drawWidth,
+            drawHeight,
+            this
+        );
+    }
+
+    // ==========================================
+    // MAZE BOARD
+    // ==========================================
+
+    private class Board extends JPanel {
+
+        Board() {
+
+            setPreferredSize(
+                new Dimension(560, 400)
+            );
+
+            setBackground(WALL_DARK);
+
+            setBorder(
+                BorderFactory.createLineBorder(
+                    new Color(35, 25, 20),
+                    5
+                )
+            );
+        }
+
+        @Override
+        protected void paintComponent(
+            Graphics graphics
+        ) {
+
+            super.paintComponent(graphics);
+
+            Graphics2D g =
+                (Graphics2D) graphics.create();
+
+            // Pixel art rendering
+            g.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+            );
+
+            g.setRenderingHint(
+                RenderingHints.KEY_ANTIALIASING,
+                RenderingHints.VALUE_ANTIALIAS_OFF
+            );
+
+            Maze maze = game.maze();
+
+            int cellWidth =
+                getWidth() / maze.width();
+
+            int cellHeight =
+                getHeight() / maze.height();
+
+            for (int r = 0;
+                 r < maze.height(); r++) {
+
+                for (int c = 0;
+                     c < maze.width(); c++) {
+
+                    Cell p = new Cell(r, c);
+
+                    int x = c * cellWidth;
+                    int y = r * cellHeight;
+
+                    // Draw floor or wall
+                    if (maze.open(p)) {
+
+                        drawFloor(
+                            g,
+                            x, y,
+                            cellWidth,
+                            cellHeight,
+                            r, c
+                        );
+
+                    } else {
+
+                        drawWall(
+                            g,
+                            x, y,
+                            cellWidth,
+                            cellHeight,
+                            r, c
+                        );
+                    }
+
+                    // Draw hint
+                    if (p.equals(hint)) {
+
+                        g.setColor(
+                            new Color(255, 205, 80, 130)
+                        );
+
+                        g.fillRect(
+                            x + 3,
+                            y + 3,
+                            cellWidth - 6,
+                            cellHeight - 6
+                        );
+                    }
+
+                    // Draw cheese
+                    if (p.equals(maze.exit())) {
+
+                        drawImageFit(
+                            g,
+                            cheese,
+                            x, y,
+                            cellWidth,
+                            cellHeight,
+                            12
+                        );
+                    }
+
+                    // Draw mouse
+                    if (p.equals(game.player())) {
+
+                        drawImageFit(
+                            g,
+                            currentMouse,
+                            x, y,
+                            cellWidth,
+                            cellHeight,
+                            8
+                        );
+                    }
+                }
+            }
+
+            g.dispose();
+        }
+
+        // ======================================
+        // FLOOR
+        // ======================================
+
+        private void drawFloor(
+            Graphics2D g,
+            int x, int y,
+            int w, int h,
+            int r, int c
+        ) {
+
+            Color floorColor =
+                (r + c) % 2 == 0
+                    ? FLOOR
+                    : FLOOR_ALT;
+
+            g.setColor(floorColor);
+
+            g.fillRect(
+                x, y, w, h
+            );
+
+            g.setColor(
+                new Color(190, 164, 119)
+            );
+
+            g.drawRect(
+                x, y, w - 1, h - 1
+            );
+        }
+
+        // ======================================
+        // WALL / CABINET
+        // ======================================
+
+        private void drawWall(
+            Graphics2D g,
+            int x, int y,
+            int w, int h,
+            int r, int c
+        ) {
+
+            // Background behind cabinet
+            g.setColor(WALL_DARK);
+
+            g.fillRect(
+                x, y, w, h
+            );
+
+            // Alternate between cabinet images
+            Image cabinet;
+
+            if ((r + c) % 3 == 0) {
+
+                cabinet = cabinetBig;
+
+            } else {
+
+                cabinet = cabinetSmall;
+            }
+
+            // Draw cabinet image
+            if (cabinet != null) {
+
+                drawImageFit(
+                    g,
+                    cabinet,
+                    x, y,
+                    w, h,
+                    0
+                );
+
+            } else {
+
+                // Fallback if image is missing
+                g.setColor(
+                    new Color(116, 78, 48)
+                );
+
+                g.fillRect(
+                    x + 4,
+                    y + 4,
+                    w - 8,
+                    h - 8
+                );
+
+                g.setColor(GOLD);
+
+                g.fillRect(
+                    x + w / 2 - 4,
+                    y + h / 2,
+                    8, 5
+                );
+            }
+        }
+    }
+
+    // ==========================================
+    // STOP SOUNDS
+    // ==========================================
+
+    private void stopAllSounds() {
+
+        for (Clip clip : thumpSounds) {
+
+            if (clip != null && clip.isRunning()) {
+                clip.stop();
+            }
+        }
+
+        for (Clip clip : moveSounds) {
+
+            if (clip != null && clip.isRunning()) {
+                clip.stop();
+            }
+        }
+
+        for (Clip clip : mouseSounds) {
+
+            if (clip != null && clip.isRunning()) {
+                clip.stop();
+            }
+        }
+    }
+
+    // ==========================================
+    // MAIN
+    // ==========================================
+
+    public static void main(String[] args) {
+
+        SwingUtilities.invokeLater(() -> {
+
+            JFrame frame = new JFrame(
+                "Maze Escape | ES234317"
+            );
+
+            frame.setDefaultCloseOperation(
+                JFrame.EXIT_ON_CLOSE
+            );
+
             frame.setContentPane(
-                new MazeApp(new GameState(DEMO, new BfsFinder()))
+                new MazeApp(
+                    new GameState(
+                        DEMO,
+                        new BfsFinder()
+                    )
+                )
             );
 
             frame.pack();
-            frame.setMinimumSize(new Dimension(700, 520));
+
+            frame.setMinimumSize(
+                new Dimension(700, 700)
+            );
+
             frame.setLocationRelativeTo(null);
+
             frame.setVisible(true);
         });
     }
