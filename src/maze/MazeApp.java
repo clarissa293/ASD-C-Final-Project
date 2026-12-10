@@ -843,7 +843,7 @@ public final class MazeApp extends JPanel {
                 );
             }
 
-        } else {
+            else {
 
             // Collision sound
             playRandomSound(thumpSounds);
