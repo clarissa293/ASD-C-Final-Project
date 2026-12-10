@@ -543,7 +543,7 @@ public final class MazeApp extends JPanel {
         actions.setBackground(PANEL);
 
         actions.setPreferredSize(
-            new Dimension(190, 46)
+            new Dimension(390, 94)
         );
 
         JButton hintButton =createButton("HINT");
@@ -813,8 +813,6 @@ public final class MazeApp extends JPanel {
 
             // Movement sound
             if (game.won()) {
-
-                // Stop other sounds
                 stopAllSounds();
 
                 timer.stop();
@@ -823,12 +821,18 @@ public final class MazeApp extends JPanel {
                     idleSoundTimer.stop();
                 }
 
-                // Play finish sound
                 playSound(finishSound);
 
-                setStatus(
-                    "YOU FOUND THE CHEESE! WELL DONE!"
-                );
+                setStatus("YOU FOUND THE CHEESE! WELL DONE!");
+
+                updateUIData();
+                board.repaint();
+
+                // Show victory popup
+                SwingUtilities.invokeLater(() -> showVictoryPopup());
+
+                return;
+            }
 
             } else {
 
