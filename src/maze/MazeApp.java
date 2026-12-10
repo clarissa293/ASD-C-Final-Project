@@ -834,7 +834,7 @@ public final class MazeApp extends JPanel {
                 return;
             }
 
-            } else {
+            else {
 
                 playRandomSound(moveSounds);
 
