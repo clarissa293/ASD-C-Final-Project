@@ -23,7 +23,9 @@ public final class MazeApp extends JPanel {
     );
 
     // ===== GAME DATA =====
-    private final GameState game;
+    private GameState game;
+    private Maze currentMaze = DEMO;
+    private boolean victoryDialogShown = false;
     private final Board board;
 
     private Cell hint;
@@ -78,6 +80,7 @@ public final class MazeApp extends JPanel {
     public MazeApp(GameState game) {
 
         this.game = game;
+        this.currentMaze = game.maze();
 
         // Load assets and sounds
         loadImages();
@@ -535,7 +538,7 @@ public final class MazeApp extends JPanel {
 
         // Hint and Restart
         JPanel actions =
-            new JPanel(new GridLayout(1, 2, 8, 0));
+            new JPanel(new GridLayout(1, 3, 8, 0));
 
         actions.setBackground(PANEL);
 
@@ -543,11 +546,9 @@ public final class MazeApp extends JPanel {
             new Dimension(190, 46)
         );
 
-        JButton hintButton =
-            createButton("HINT");
-
-        JButton restartButton =
-            createButton("RESTART");
+        JButton hintButton =createButton("HINT");
+        JButton restartButton =createButton("RESTART");
+        JButton newLevelButton = createButton("NEW LEVEL");
 
         hintButton.addActionListener(
             e -> showHint()
@@ -557,8 +558,13 @@ public final class MazeApp extends JPanel {
             e -> restartGame()
         );
 
+        newLevelButton.addActionListener(
+        e -> generateNewLevel()
+        );
+
         actions.add(hintButton);
         actions.add(restartButton);
+        actions.add(newLevelButton);
 
         controlArea.add(
             arrows,
@@ -677,6 +683,7 @@ public final class MazeApp extends JPanel {
         if (
             text.equals("HINT")
             || text.equals("RESTART")
+            || text.equals("NEW LEVEL")
         ) {
 
             button.setPreferredSize(
@@ -758,12 +765,18 @@ public final class MazeApp extends JPanel {
 
         if (game.won()) {
 
-            setStatus(
-                "The mouse already found the cheese!"
-            );
+        setStatus(
+            "YOU FOUND THE CHEESE! WELL DONE!"
+        );
 
-            return;
-        }
+        updateUIData();
+
+        board.repaint();
+
+        showVictoryPopup();
+
+        return;
+    }
 
         // Change mouse sprite
         switch (direction) {
@@ -887,32 +900,67 @@ public final class MazeApp extends JPanel {
     // ==========================================
     private void restartGame() {
 
-        game.reset();
+    game.reset();
+
+    resetLevelUI();
+
+    playRandomSound(mouseSounds);
+
+    setStatus(
+        "Level restarted!"
+    );
+    }
+
+    // ==========================================
+    // GENERATE NEW LEVEL
+    // ==========================================
+
+    private void generateNewLevel() {
+
+        // Stop game timer
+        timer.stop();
+
+        // Generate a new solvable maze
+        currentMaze = LevelGenerator.generate();
+
+        // Create new game state
+        game = new GameState(
+            currentMaze,
+            new BfsFinder()
+        );
+
+        resetLevelUI();
+
+        playRandomSound(mouseSounds);
+
+        board.repaint();
+    }
+
+    // ==========================================
+    // RESET LEVEL UI
+    // ==========================================
+
+    private void resetLevelUI() {
 
         hint = null;
 
         seconds = 0;
 
-        currentMouse = mouseDown;
-
-        // Reset game timer
-        timer.stop();
-
         timerStarted = false;
 
-        // Play mouse sound
-        playRandomSound(mouseSounds);
+        victoryDialogShown = false;
 
-        // Restart idle sound countdown
-        resetIdleSound();
+        currentMouse = mouseDown;
+
+        timer.stop();
+
+        if (idleSoundTimer != null) {
+            idleSoundTimer.restart();
+        }
 
         updateTimer();
 
         updateUIData();
-
-        setStatus(
-            "A new adventure begins!"
-        );
 
         board.repaint();
     }
@@ -1260,6 +1308,168 @@ public final class MazeApp extends JPanel {
     }
 
     // ==========================================
+    // VICTORY POPUP
+    // ==========================================
+
+    private void showVictoryPopup() {
+
+        if (victoryDialogShown) {
+            return;
+        }
+
+        victoryDialogShown = true;
+
+        timer.stop();
+
+        if (idleSoundTimer != null) {
+            idleSoundTimer.stop();
+        }
+
+        stopAllSounds();
+
+        playSound(finishSound);
+
+        JDialog dialog = new JDialog(
+            SwingUtilities.getWindowAncestor(this),
+            "Level Completed!",
+            Dialog.ModalityType.APPLICATION_MODAL
+        );
+
+        dialog.setDefaultCloseOperation(
+            JDialog.DO_NOTHING_ON_CLOSE
+        );
+
+        JPanel panel = new JPanel();
+
+        panel.setLayout(
+            new BoxLayout(panel, BoxLayout.Y_AXIS)
+        );
+
+        panel.setBackground(PANEL);
+
+        panel.setBorder(
+            new EmptyBorder(25, 30, 25, 30)
+        );
+
+        // Title
+        JLabel title = new JLabel("LEVEL COMPLETED!");
+
+        title.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        title.setForeground(GOLD);
+
+        title.setFont(
+            new Font("Monospaced", Font.BOLD, 22)
+        );
+
+        // Subtitle
+        JLabel subtitle = new JLabel(
+            "Congratulations! You found the cheese!"
+        );
+
+        subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        subtitle.setForeground(CREAM);
+
+        subtitle.setFont(
+            new Font("Monospaced", Font.PLAIN, 11)
+        );
+
+        // Game statistics
+        JLabel moves = new JLabel(
+            "MOVES: " + game.moves()
+        );
+
+        moves.setAlignmentX(Component.CENTER_ALIGNMENT);
+        moves.setForeground(CREAM);
+
+        moves.setFont(
+            new Font("Monospaced", Font.BOLD, 15)
+        );
+
+        JLabel time = new JLabel(
+            "TIME: " + timerLabel.getText()
+        );
+
+        time.setAlignmentX(Component.CENTER_ALIGNMENT);
+        time.setForeground(CREAM);
+
+        time.setFont(
+            new Font("Monospaced", Font.BOLD, 15)
+        );
+
+        // Buttons
+        JButton restartButton =
+            createButton("RESTART LEVEL");
+
+        JButton newLevelButton =
+            createButton("NEW LEVEL");
+
+        restartButton.setAlignmentX(
+            Component.CENTER_ALIGNMENT
+        );
+
+        newLevelButton.setAlignmentX(
+            Component.CENTER_ALIGNMENT
+        );
+
+        restartButton.setMaximumSize(
+            new Dimension(220, 45)
+        );
+
+        newLevelButton.setMaximumSize(
+            new Dimension(220, 45)
+        );
+
+        restartButton.addActionListener(e -> {
+
+            dialog.dispose();
+
+            restartGame();
+        });
+
+        newLevelButton.addActionListener(e -> {
+
+            dialog.dispose();
+
+            generateNewLevel();
+        });
+
+        // Assemble popup
+        panel.add(title);
+
+        panel.add(Box.createVerticalStrut(12));
+
+        panel.add(subtitle);
+
+        panel.add(Box.createVerticalStrut(25));
+
+        panel.add(moves);
+
+        panel.add(Box.createVerticalStrut(8));
+
+        panel.add(time);
+
+        panel.add(Box.createVerticalStrut(25));
+
+        panel.add(restartButton);
+
+        panel.add(Box.createVerticalStrut(10));
+
+        panel.add(newLevelButton);
+
+        dialog.setContentPane(panel);
+
+        dialog.pack();
+
+        dialog.setResizable(false);
+
+        dialog.setLocationRelativeTo(this);
+
+        dialog.setVisible(true);
+    }
+
+    // ==========================================
     // MAIN
     // ==========================================
 
@@ -1268,7 +1478,7 @@ public final class MazeApp extends JPanel {
         SwingUtilities.invokeLater(() -> {
 
             JFrame frame = new JFrame(
-                "Maze Escape | ES234317"
+                "Mouse's Maze Escape"
             );
 
             frame.setDefaultCloseOperation(
