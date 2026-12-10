@@ -251,7 +251,7 @@ public final class MazeApp extends JPanel {
 
         titlePanel.setBackground(BACKGROUND);
 
-        JLabel title = new JLabel("MOUSE'S KITCHEN");
+        JLabel title = new JLabel("MOUSE'S MAZE ESCAPE");
 
         title.setFont(
             new Font("Monospaced", Font.BOLD, 26)
@@ -1482,7 +1482,7 @@ public final class MazeApp extends JPanel {
         SwingUtilities.invokeLater(() -> {
 
             JFrame frame = new JFrame(
-                "Mouse's Maze Escape"
+                "Maze Escape | ES234317"
             );
 
             frame.setDefaultCloseOperation(
